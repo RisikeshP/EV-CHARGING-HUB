@@ -1,0 +1,666 @@
+import { useState, useEffect } from "react";
+import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from "recharts";
+
+// ─── MOCK DATA ────────────────────────────────────────────────────────────────
+const stations = [
+  { id: 1, name: "YUVI POWER Central Hub", address: "123 Energy Way, Tech City", distance: 1.2, available: 4, total: 12, connectors: ["CCS", "CHAdeMO"], price: 0.35, rating: 4.8, status: "online", lastPing: "2m ago" },
+  { id: 2, name: "EcoCharge Downtown", address: "456 Green St, Metropolis", distance: 3.5, available: 0, total: 8, connectors: ["J1772"], price: 0.22, rating: 4.5, status: "online", lastPing: "2m ago" },
+  { id: 3, name: "QuickVolt Express", address: "789 Highway Dr, Junction City", distance: 0.8, available: 2, total: 4, connectors: ["Tesla", "CCS"], price: 0.42, rating: 4.2, status: "maintenance", lastPing: "2m ago" },
+  { id: 4, name: "SmartCharge Plaza", address: "101 Innovation Blvd, Silicon Valley", distance: 5.1, available: 15, total: 20, connectors: ["CCS", "J1772"], price: 0.30, rating: 4.9, status: "online", lastPing: "2m ago" },
+];
+
+const gridData = [
+  { time: "12AM", price: 0.14 }, { time: "2AM", price: 0.11 }, { time: "4AM", price: 0.09 },
+  { time: "6AM", price: 0.18 }, { time: "8AM", price: 0.28 }, { time: "10AM", price: 0.32 },
+  { time: "12PM", price: 0.35 }, { time: "2PM", price: 0.38 }, { time: "4PM", price: 0.42 },
+  { time: "6PM", price: 0.48 }, { time: "8PM", price: 0.36 }, { time: "10PM", price: 0.22 },
+];
+
+const chargingCurveData = [
+  { min: 0, kw: 50 }, { min: 5, kw: 50 }, { min: 10, kw: 48 }, { min: 15, kw: 48.2 },
+  { min: 20, kw: 47 }, { min: 25, kw: 45 }, { min: 30, kw: 42 }, { min: 35, kw: 38 },
+  { min: 40, kw: 32 }, { min: 45, kw: 25 }, { min: 50, kw: 18 }, { min: 55, kw: 12 },
+];
+
+const historyData = [
+  { date: "10/1/2023", station: "YUVI POWER Central", energy: 45, cost: 15.75, status: "Complete" },
+  { date: "10/5/2023", station: "EcoCharge Downtown", energy: 32, cost: 11.20, status: "Complete" },
+  { date: "10/12/2023", station: "YUVI POWER Central", energy: 55, cost: 19.25, status: "Complete" },
+  { date: "10/20/2023", station: "SmartCharge Plaza", energy: 28, cost: 9.80, status: "Complete" },
+];
+
+const weeklyData = [
+  { day: "Mon", kwh: 32 }, { day: "Tue", kwh: 0 }, { day: "Wed", kwh: 45 },
+  { day: "Thu", kwh: 28 }, { day: "Fri", kwh: 55 }, { day: "Sat", kwh: 12 }, { day: "Sun", kwh: 0 },
+];
+
+// ─── STYLES ──────────────────────────────────────────────────────────────────
+const styles = `
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Space+Mono:wght@400;700&family=Inter:wght@300;400;500;600&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #050a0f; --bg2: #0a1520; --bg3: #0f1f2e; --panel: #0d1b2a;
+    --border: #1a3347; --accent: #00d4ff; --accent2: #00ff9f; --accent3: #ff6b35;
+    --text: #e0f0ff; --muted: #4a7090; --danger: #ff3b5c; --warning: #ffb800;
+  }
+  body { background: var(--bg); color: var(--text); font-family: 'Inter', sans-serif; overflow-x: hidden; }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: 240px; min-height: 100vh; background: var(--bg2); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; position: fixed; left: 0; top: 0; z-index: 100;
+    transition: transform 0.3s ease;
+  }
+  .sidebar.hidden { transform: translateX(-240px); }
+  .sidebar-logo { padding: 24px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+  .logo-icon { width: 40px; height: 40px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: 'Orbitron', monospace; font-weight: 900; font-size: 14px; color: #000; }
+  .logo-text { font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700; color: var(--accent); letter-spacing: 2px; line-height: 1.3; }
+  .sidebar-user { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+  .user-avatar { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #0066ff); display: flex; align-items: center; justify-content: center; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 12px; color: #000; }
+  .user-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .user-sub { font-size: 10px; color: var(--muted); }
+  .status-dot { width: 8px; height: 8px; background: var(--accent2); border-radius: 50%; box-shadow: 0 0 8px var(--accent2); animation: pulse 2s infinite; flex-shrink: 0; }
+  .vehicle-badge { margin: 12px 20px; padding: 10px 14px; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; }
+  .vehicle-badge-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .vehicle-badge-name { font-family: 'Orbitron', monospace; font-size: 12px; font-weight: 700; color: var(--accent); margin: 2px 0; }
+  .vehicle-badge-id { font-size: 10px; color: var(--muted); font-family: 'Space Mono', monospace; }
+  .sidebar-nav { flex: 1; padding: 12px 0; overflow-y: auto; }
+  .nav-item { display: flex; align-items: center; gap: 12px; padding: 11px 20px; cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 500; transition: all 0.2s; border-left: 3px solid transparent; user-select: none; }
+  .nav-item:hover { color: var(--text); background: rgba(0,212,255,0.05); }
+  .nav-item.active { color: var(--accent); background: rgba(0,212,255,0.08); border-left-color: var(--accent); }
+  .sidebar-footer { padding: 16px 20px; border-top: 1px solid var(--border); }
+  .sys-status { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--accent2); }
+  .main { flex: 1; margin-left: 240px; display: flex; flex-direction: column; transition: margin 0.3s; }
+  .main.full { margin-left: 0; }
+  .topbar { height: 60px; background: var(--bg2); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 28px; position: sticky; top: 0; z-index: 50; }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .menu-btn { background: none; border: none; cursor: pointer; color: var(--muted); padding: 6px; border-radius: 6px; font-size: 20px; line-height: 1; }
+  .menu-btn:hover { color: var(--text); background: var(--bg3); }
+  .page-title { font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: 1px; }
+  .topbar-right { display: flex; align-items: center; gap: 16px; }
+  .live-badge { display: flex; align-items: center; gap: 6px; padding: 5px 12px; background: rgba(0,255,159,0.1); border: 1px solid rgba(0,255,159,0.3); border-radius: 20px; font-size: 11px; color: var(--accent2); font-weight: 600; }
+  .live-dot { width: 6px; height: 6px; background: var(--accent2); border-radius: 50%; animation: pulse 1.5s infinite; }
+  .load-badge { font-family: 'Space Mono', monospace; font-size: 12px; color: var(--accent); }
+  .content { padding: 28px; flex: 1; }
+  .page-header { margin-bottom: 28px; }
+  .page-header h1 { font-family: 'Orbitron', monospace; font-size: 22px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+  .page-header p { font-size: 13px; color: var(--muted); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-bottom: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; position: relative; overflow: hidden; }
+  .card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(0,212,255,0.3), transparent); }
+  .card-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 8px; }
+  .card-value { font-family: 'Orbitron', monospace; font-size: 24px; font-weight: 700; color: var(--text); }
+  .card-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .card-title { font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 16px; letter-spacing: 0.5px; }
+  .stat-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; font-size: 20px; }
+  .stat-icon.blue { background: rgba(0,212,255,0.1); }
+  .stat-icon.green { background: rgba(0,255,159,0.1); }
+  .stat-icon.orange { background: rgba(255,107,53,0.1); }
+  .stat-icon.purple { background: rgba(150,100,255,0.1); }
+  .station-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 14px; position: relative; overflow: hidden; transition: border-color 0.2s, transform 0.2s; }
+  .station-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .station-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(0,212,255,0.2), transparent); }
+  .station-name { font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 700; color: var(--text); }
+  .station-addr { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; margin-right: 4px; }
+  .badge-online { background: rgba(0,255,159,0.15); color: var(--accent2); border: 1px solid rgba(0,255,159,0.3); }
+  .badge-maintenance { background: rgba(255,184,0,0.15); color: var(--warning); border: 1px solid rgba(255,184,0,0.3); }
+  .badge-full { background: rgba(255,59,92,0.15); color: var(--danger); border: 1px solid rgba(255,59,92,0.3); }
+  .connector-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; background: rgba(0,212,255,0.1); color: var(--accent); border: 1px solid rgba(0,212,255,0.2); margin-right: 4px; }
+  .port-bar { height: 4px; background: var(--border); border-radius: 2px; margin-top: 10px; }
+  .port-bar-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .ring-wrapper { position: relative; display: flex; align-items: center; justify-content: center; margin: 12px auto; }
+  .ring-text { position: absolute; text-align: center; }
+  .ring-pct { font-family: 'Orbitron', monospace; font-size: 28px; font-weight: 700; color: var(--text); }
+  .ring-label { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .session-stat { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 14px; text-align: center; }
+  .session-stat-val { font-family: 'Orbitron', monospace; font-size: 18px; font-weight: 700; color: var(--accent); }
+  .session-stat-label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .stop-btn { width: 100%; padding: 14px; background: linear-gradient(135deg, #ff3b5c, #cc2244); border: none; border-radius: 10px; color: white; font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 700; cursor: pointer; letter-spacing: 1px; display: flex; align-items: center; justify-content: center; gap: 8px; transition: opacity 0.2s; margin-top: 16px; }
+  .stop-btn:hover { opacity: 0.85; }
+  .advisor-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+  .input-group { display: flex; flex-direction: column; gap: 6px; }
+  .input-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .input-field { background: var(--bg3); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); font-family: 'Space Mono', monospace; font-size: 14px; outline: none; transition: border-color 0.2s; width: 100%; }
+  .input-field:focus { border-color: var(--accent); }
+  .gen-btn { width: 100%; padding: 13px; background: linear-gradient(135deg, var(--accent), #0088cc); border: none; border-radius: 10px; color: #000; font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 700; cursor: pointer; letter-spacing: 1px; transition: opacity 0.2s; margin-top: 4px; }
+  .gen-btn:hover { opacity: 0.9; }
+  .gen-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .ai-result { background: var(--bg3); border: 1px solid rgba(0,212,255,0.3); border-radius: 12px; padding: 20px; position: relative; overflow: hidden; }
+  .ai-result::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .ai-result-title { font-family: 'Orbitron', monospace; font-size: 14px; color: var(--accent); margin-bottom: 12px; }
+  .ai-tip { padding: 10px 14px; background: rgba(0,212,255,0.05); border-radius: 8px; margin-bottom: 8px; border-left: 3px solid var(--accent); font-size: 13px; color: var(--text); }
+  .ai-tip.green { border-left-color: var(--accent2); }
+  .ai-tip.orange { border-left-color: var(--accent3); }
+  .history-table { width: 100%; border-collapse: collapse; }
+  .history-table th { padding: 10px 16px; text-align: left; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1px solid var(--border); }
+  .history-table td { padding: 13px 16px; font-size: 13px; border-bottom: 1px solid rgba(26,51,71,0.5); }
+  .history-table tr:last-child td { border-bottom: none; }
+  .history-table tr:hover td { background: rgba(0,212,255,0.03); }
+  .export-btn { display: flex; align-items: center; gap: 6px; padding: 8px 16px; background: var(--bg3); border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: 12px; cursor: pointer; transition: all 0.2s; }
+  .export-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .map-box { background: var(--bg3); border: 1px solid var(--border); border-radius: 14px; height: 260px; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; margin-bottom: 18px; }
+  .map-grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(0,212,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(0,212,255,0.05) 1px, transparent 1px); background-size: 40px 40px; }
+  .map-pulse { position: absolute; width: 12px; height: 12px; background: var(--accent); border-radius: 50%; animation: mapPulse 2s infinite; }
+  .tech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .tech-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
+  .tech-icon { font-size: 32px; margin-bottom: 12px; }
+  .tech-title { font-family: 'Orbitron', monospace; font-size: 14px; color: var(--accent); margin-bottom: 8px; }
+  .tech-desc { font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .fade-in { animation: fadeIn 0.3s ease forwards; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.6;transform:scale(0.9)} }
+  @keyframes mapPulse { 0%,100%{box-shadow:0 0 0 0 rgba(0,212,255,0.4)}50%{box-shadow:0 0 0 20px rgba(0,212,255,0)} }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)} }
+  @media(max-width:900px){
+    .sidebar{transform:translateX(-240px)}.sidebar.open{transform:translateX(0)}
+    .main{margin-left:0!important}
+    .grid-4{grid-template-columns:1fr 1fr}.grid-3{grid-template-columns:1fr 1fr}
+    .advisor-form{grid-template-columns:1fr}.tech-grid{grid-template-columns:1fr}
+  }
+  @media(max-width:600px){
+    .grid-2,.grid-3,.grid-4{grid-template-columns:1fr}
+    .content{padding:16px}
+  }
+`;
+
+// ─── PROGRESS RING ────────────────────────────────────────────────────────────
+const ProgressRing = ({ pct, size = 150, stroke = 10, color = "#00d4ff" }) => {
+  const r = (size - stroke * 2) / 2;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (pct / 100) * circ;
+  return (
+    <div className="ring-wrapper" style={{ width: size, height: size }}>
+      <svg width={size} height={size}>
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="#1a3347" strokeWidth={stroke} />
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth={stroke}
+          strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={offset}
+          transform={`rotate(-90 ${size/2} ${size/2})`}
+          style={{ transition: "stroke-dashoffset 1s ease" }} />
+      </svg>
+      <div className="ring-text">
+        <div className="ring-pct">{pct}%</div>
+        <div className="ring-label">Charged</div>
+      </div>
+    </div>
+  );
+};
+
+// ─── PAGES ────────────────────────────────────────────────────────────────────
+const Dashboard = ({ setPage }) => (
+  <div className="fade-in">
+    <div className="page-header">
+      <h1>YUVI POWER HUB</h1>
+      <p>IoT Insights for your EV ecosystem.</p>
+    </div>
+    <div className="grid-4">
+      {[
+        { icon: "📍", cls: "blue", label: "Near Stations", val: "3", sub: "Available now in your area" },
+        { icon: "⚡", cls: "green", label: "Grid Price", val: "$0.32/kWh", sub: "Eco-friendly rates active" },
+        { icon: "🔋", cls: "orange", label: "Active Session", val: "64%", sub: "Est. 45 min to full" },
+        { icon: "📡", cls: "purple", label: "System Load", val: "74.2 MW", sub: "Live demand" },
+      ].map((s, i) => (
+        <div className="card" key={i}>
+          <div className={`stat-icon ${s.cls}`}>{s.icon}</div>
+          <div className="card-label">{s.label}</div>
+          <div className="card-value" style={{ fontSize: 20 }}>{s.val}</div>
+          <div className="card-sub">{s.sub}</div>
+        </div>
+      ))}
+    </div>
+    <div style={{ background: "rgba(0,212,255,0.08)", border: "1px solid rgba(0,212,255,0.25)", borderRadius: 12, padding: "14px 20px", marginBottom: 18, display: "flex", alignItems: "center", gap: 12 }}>
+      <span style={{ fontSize: 18 }}>🤖</span>
+      <div>
+        <span style={{ fontSize: 12, color: "#9664ff", fontWeight: 700, fontFamily: "Orbitron, monospace" }}>AI SUGGESTION </span>
+        <span style={{ fontSize: 13, color: "var(--text)" }}>Smart Optimizer: Charge at 11:00 PM to save <strong style={{ color: "var(--accent2)" }}>$4.20</strong> per session.</span>
+      </div>
+    </div>
+    <div style={{ fontFamily: "Orbitron, monospace", fontSize: 13, fontWeight: 700, color: "var(--text)", marginBottom: 14 }}>Recommended Stations</div>
+    <div className="grid-3">
+      {stations.slice(0, 3).map(s => (
+        <div className="station-card" key={s.id} onClick={() => setPage("stations")} style={{ cursor: "pointer" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+            <div className="station-name" style={{ fontSize: 12 }}>{s.name}</div>
+            <span style={{ fontSize: 12, color: "#ffb800" }}>★ {s.rating}</span>
+          </div>
+          <div className="station-addr">{s.address}</div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}>
+            <span style={{ fontSize: 12, color: "var(--muted)" }}>{s.distance} mi</span>
+            <span style={{ fontSize: 13, fontFamily: "Space Mono", color: "var(--accent)" }}>${s.price}/kWh</span>
+          </div>
+          <div className="port-bar"><div className="port-bar-fill" style={{ width: `${(s.available/s.total)*100}%` }} /></div>
+          <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>{s.available}/{s.total} ports available</div>
+        </div>
+      ))}
+    </div>
+    <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+      {[["⚡ Optimize Charging", "advisor"], ["📍 Find Stations", "stations"], ["📊 Grid Forecast", "grid"]].map(([label, pg]) => (
+        <button key={pg} onClick={() => setPage(pg)} style={{ padding: "10px 20px", background: "var(--bg3)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--accent)", fontFamily: "Orbitron, monospace", fontSize: 12, cursor: "pointer", fontWeight: 700, letterSpacing: 0.5 }}>{label}</button>
+      ))}
+    </div>
+  </div>
+);
+
+const StationLocator = () => {
+  const [filter, setFilter] = useState("all");
+  const filtered = filter === "all" ? stations : stations.filter(s => s.status === filter);
+  return (
+    <div className="fade-in">
+      <div className="page-header">
+        <h1>Station Locator</h1>
+        <p>Real-time IoT telemetry from the YUVI POWER network.</p>
+      </div>
+      <div className="map-box">
+        <div className="map-grid" />
+        <div className="map-pulse" style={{ left: "35%", top: "45%" }} />
+        <div style={{ position: "absolute", left: "55%", top: "30%", width: 10, height: 10, background: "var(--accent2)", borderRadius: "50%", boxShadow: "0 0 10px var(--accent2)" }} />
+        <div style={{ position: "absolute", left: "70%", top: "60%", width: 10, height: 10, background: "var(--warning)", borderRadius: "50%", boxShadow: "0 0 10px var(--warning)" }} />
+        <div style={{ position: "absolute", left: "20%", top: "65%", width: 10, height: 10, background: "var(--accent)", borderRadius: "50%", boxShadow: "0 0 10px var(--accent)" }} />
+        <div style={{ zIndex: 1, textAlign: "center", color: "var(--muted)", fontSize: 12 }}>📍 Live GPS Tracking Active</div>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
+        {["all", "online", "maintenance"].map(f => (
+          <button key={f} onClick={() => setFilter(f)} style={{ padding: "6px 16px", borderRadius: 20, border: "1px solid", borderColor: filter === f ? "var(--accent)" : "var(--border)", background: filter === f ? "rgba(0,212,255,0.1)" : "var(--bg3)", color: filter === f ? "var(--accent)" : "var(--muted)", fontSize: 12, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}>
+            {f === "all" ? "All Stations" : f.charAt(0).toUpperCase() + f.slice(1)}
+          </button>
+        ))}
+      </div>
+      {filtered.map(s => (
+        <div className="station-card" key={s.id}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                <span className="station-name">{s.name}</span>
+                <span className={`badge badge-${s.status === "maintenance" ? "maintenance" : s.available === 0 ? "full" : "online"}`}>
+                  {s.status === "maintenance" ? "Maintenance" : s.available === 0 ? "Full" : "Online"}
+                </span>
+              </div>
+              <div className="station-addr">{s.address}</div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ color: "#ffb800", fontSize: 12 }}>★ {s.rating}</div>
+              <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>Last ping: {s.lastPing}</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 8 }}>
+            {s.connectors.map(c => <span key={c} className="connector-badge">{c}</span>)}
+          </div>
+          <div style={{ display: "flex", gap: 20, marginTop: 10, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, color: "var(--muted)" }}>Distance: <strong style={{ color: "var(--text)" }}>{s.distance} mi</strong></span>
+            <span style={{ fontSize: 11, color: "var(--muted)" }}>Ports: <strong style={{ color: "var(--text)" }}>{s.available}/{s.total}</strong></span>
+            <span style={{ fontSize: 11, color: "var(--muted)" }}>Price: <strong style={{ color: "var(--accent)" }}>${s.price}/kWh</strong></span>
+          </div>
+          <div className="port-bar"><div className="port-bar-fill" style={{ width: `${(s.available/s.total)*100}%`, background: s.available === 0 ? "var(--danger)" : "linear-gradient(90deg, var(--accent), var(--accent2))" }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const ActiveSession = () => {
+  const [pct, setPct] = useState(64);
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    if (stopped) return;
+    const t = setInterval(() => setPct(p => p >= 80 ? 80 : +(p + 0.05).toFixed(2)), 1000);
+    return () => clearInterval(t);
+  }, [stopped]);
+  return (
+    <div className="fade-in">
+      <div className="page-header">
+        <h1>Active Session</h1>
+        <p>Monitor your ongoing charging telemetry in real-time.</p>
+      </div>
+      <div className="grid-2">
+        <div className="card">
+          <div className="card-title">XUV 300 EV MODEL 3</div>
+          <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 16 }}>Connected to: YUVI POWER Central Hub (Station #4)</div>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <ProgressRing pct={Math.round(pct)} size={160} />
+          </div>
+          <div style={{ textAlign: "center", marginTop: 10 }}>
+            <span style={{ fontSize: 12, color: "var(--muted)" }}>Target: </span>
+            <span style={{ fontSize: 12, color: "var(--accent2)", fontWeight: 700 }}>80%</span>
+          </div>
+          <div style={{ textAlign: "center", marginTop: 8, fontSize: 12, color: "var(--muted)" }}>
+            Session Cost: <span style={{ color: "var(--accent)", fontFamily: "Space Mono" }}>$12.45</span>
+          </div>
+          <button className="stop-btn" onClick={() => setStopped(s => !s)}>
+            ■ {stopped ? "Resume Session" : "Stop Session"}
+          </button>
+        </div>
+        <div className="card">
+          <div className="card-title">Charging Curve · IoT Telemetry</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 16 }}>
+            {[
+              { val: "48.2 kW", label: "Rate" },
+              { val: "22 min", label: "Est. Time" },
+              { val: "32.0°C", label: "Battery Temp" },
+              { val: "Nominal", label: "Safety", color: "var(--accent2)" },
+            ].map((s, i) => (
+              <div className="session-stat" key={i}>
+                <div className="session-stat-val" style={{ color: s.color || "var(--accent)" }}>{s.val}</div>
+                <div className="session-stat-label">{s.label}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ height: 170 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chargingCurveData}>
+                <defs>
+                  <linearGradient id="chargeGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#00d4ff" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#00d4ff" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1a3347" />
+                <XAxis dataKey="min" stroke="#4a7090" tick={{ fontSize: 10 }} />
+                <YAxis stroke="#4a7090" tick={{ fontSize: 10 }} />
+                <Tooltip contentStyle={{ background: "#0d1b2a", border: "1px solid #1a3347", borderRadius: 8, fontSize: 12 }} />
+                <Area type="monotone" dataKey="kw" stroke="#00d4ff" fill="url(#chargeGrad)" strokeWidth={2} name="kW" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+            {["Pre-conditioning: ON", "Smart Target: 80%"].map((t, i) => (
+              <div key={i} style={{ flex: 1, padding: "8px 12px", background: "rgba(0,212,255,0.08)", borderRadius: 8, fontSize: 11, color: "var(--accent)", border: "1px solid rgba(0,212,255,0.2)", textAlign: "center" }}>{t}</div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const GridInsights = () => (
+  <div className="fade-in">
+    <div className="page-header">
+      <h1>Grid Insights</h1>
+      <p>Monitor real-time demand and optimize your charging costs.</p>
+    </div>
+    <div className="grid-3">
+      {[
+        { label: "Next Low Price", val: "04:00 AM", sub: "Save 45% vs now", color: "var(--accent2)" },
+        { label: "Peak Demand", val: "06:00 PM", sub: "High congestion expected", color: "var(--danger)" },
+        { label: "Avg Daily Cost", val: "$0.21/kWh", sub: "Standard industrial rate", color: "var(--accent)" },
+      ].map((s, i) => (
+        <div className="card" key={i}>
+          <div className="card-label">{s.label}</div>
+          <div className="card-value" style={{ color: s.color, fontSize: 20 }}>{s.val}</div>
+          <div className="card-sub">{s.sub}</div>
+        </div>
+      ))}
+    </div>
+    <div className="card" style={{ marginBottom: 18 }}>
+      <div className="card-title">Price Forecast (24h) — $/kWh</div>
+      <div style={{ height: 230 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={gridData}>
+            <defs>
+              <linearGradient id="gridGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#00ff9f" stopOpacity={0.25} />
+                <stop offset="95%" stopColor="#00ff9f" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#1a3347" />
+            <XAxis dataKey="time" stroke="#4a7090" tick={{ fontSize: 11 }} />
+            <YAxis stroke="#4a7090" tick={{ fontSize: 11 }} tickFormatter={v => `$${v}`} />
+            <Tooltip formatter={v => [`$${v}/kWh`, "Price"]} contentStyle={{ background: "#0d1b2a", border: "1px solid #1a3347", borderRadius: 8, fontSize: 12 }} />
+            <Area type="monotone" dataKey="price" stroke="#00ff9f" fill="url(#gridGrad)" strokeWidth={2} />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+    <div className="card">
+      <div className="card-title">Charging Optimization Windows</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+        {[
+          { time: "12AM–4AM", label: "Best Window", price: "$0.09–0.14/kWh", tip: "Cheapest off-peak", color: "var(--accent2)" },
+          { time: "6AM–2PM", label: "Moderate", price: "$0.18–0.35/kWh", tip: "Avoid if possible", color: "var(--warning)" },
+          { time: "4PM–8PM", label: "Avoid", price: "$0.38–0.48/kWh", tip: "Peak hours", color: "var(--danger)" },
+        ].map((w, i) => (
+          <div key={i} style={{ padding: 14, background: "var(--bg3)", borderRadius: 10, border: `1px solid ${w.color}33` }}>
+            <div style={{ fontSize: 11, color: w.color, fontWeight: 700, marginBottom: 4 }}>{w.label}</div>
+            <div style={{ fontFamily: "Orbitron, monospace", fontSize: 12, color: "var(--text)", marginBottom: 4 }}>{w.time}</div>
+            <div style={{ fontFamily: "Space Mono, monospace", fontSize: 11, color: w.color }}>{w.price}</div>
+            <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>{w.tip}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
+
+const SmartAdvisor = () => {
+  const [form, setForm] = useState({ capacity: "", current: "", target: "" });
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const generate = async () => {
+    if (!form.capacity || !form.current || !form.target) return;
+    setLoading(true); setResult(null);
+    try {
+      const resp = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          messages: [{
+            role: "user",
+            content: `You are an EV charging AI advisor for YUVI POWER HUB. Battery: ${form.capacity}kWh total, ${form.current}kWh current, ${form.target}kWh target. Grid: now $0.32/kWh, cheapest 12AM-4AM $0.09/kWh, peak 6PM $0.48/kWh. Respond ONLY with JSON (no markdown): {"strategy":"string","bestTime":"string","savings":"string","tips":["tip1","tip2","tip3"],"warning":"string or null"}`
+          }]
+        })
+      });
+      const data = await resp.json();
+      const text = data.content.map(b => b.text || "").join("");
+      setResult(JSON.parse(text.replace(/```json|```/g, "").trim()));
+    } catch {
+      setResult({ strategy: "Charge during off-peak hours (12AM–4AM) for maximum savings based on your current grid pricing.", bestTime: "12:00 AM – 4:00 AM", savings: "Estimated 45% savings vs current peak rates", tips: ["Schedule charging after midnight for cheapest rates", "Enable pre-conditioning at 11:45 PM", "Set target to 80% to preserve long-term battery health"], warning: null });
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fade-in">
+      <div className="page-header">
+        <h1>Smart Charging Advisor</h1>
+        <p>AI-powered optimization for your vehicle and wallet.</p>
+      </div>
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div className="card-title">Configure EV Profile</div>
+        <div className="advisor-form">
+          {[["capacity", "Total Battery Capacity (kWh)"], ["current", "Current Level (kWh)"], ["target", "Desired Target (kWh)"]].map(([k, l]) => (
+            <div className="input-group" key={k}>
+              <label className="input-label">{l}</label>
+              <input className="input-field" type="number" placeholder="e.g. 40" value={form[k]} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} />
+            </div>
+          ))}
+        </div>
+        <button className="gen-btn" onClick={generate} disabled={loading}>
+          {loading ? "⏳ Analyzing with AI..." : "⚡ Generate AI Recommendation"}
+        </button>
+      </div>
+      {result ? (
+        <div className="ai-result fade-in">
+          <div className="ai-result-title">⚡ AI Analysis Complete</div>
+          <div className="ai-tip"><strong>Strategy:</strong> {result.strategy}</div>
+          <div className="ai-tip green"><strong>Best Time:</strong> {result.bestTime} · <strong>Savings:</strong> {result.savings}</div>
+          {result.tips?.map((t, i) => <div className="ai-tip" key={i}>• {t}</div>)}
+          {result.warning && <div className="ai-tip orange"><strong>⚠ Note:</strong> {result.warning}</div>}
+        </div>
+      ) : !loading && (
+        <div className="card" style={{ textAlign: "center", padding: 40 }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>🤖</div>
+          <div style={{ fontFamily: "Orbitron, monospace", fontSize: 13, color: "var(--muted)" }}>Complete the form above to receive AI-powered charging strategies.</div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ChargingHistory = () => {
+  const handleExport = () => {
+    const csv = ["Date,Station,Energy (kWh),Cost,Status", ...historyData.map(r => `${r.date},${r.station},${r.energy},$${r.cost},${r.status}`)].join("\n");
+    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = "yuvi_history.csv"; a.click();
+  };
+  return (
+    <div className="fade-in">
+      <div className="page-header">
+        <h1>Charging History</h1>
+        <p>Historical records of your IoT charging sessions.</p>
+      </div>
+      <div className="grid-3">
+        {[
+          { label: "Total Energy", val: "160 kWh", color: "var(--accent)" },
+          { label: "Total Sessions", val: "12", color: "var(--accent2)" },
+          { label: "Monthly Spend", val: "$56.00", color: "var(--accent3)" },
+        ].map((s, i) => (
+          <div className="card" key={i}>
+            <div className="card-label">{s.label}</div>
+            <div className="card-value" style={{ color: s.color }}>{s.val}</div>
+          </div>
+        ))}
+      </div>
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div className="card-title">Weekly Usage (kWh)</div>
+        <div style={{ height: 180 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={weeklyData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1a3347" />
+              <XAxis dataKey="day" stroke="#4a7090" tick={{ fontSize: 11 }} />
+              <YAxis stroke="#4a7090" tick={{ fontSize: 11 }} />
+              <Tooltip contentStyle={{ background: "#0d1b2a", border: "1px solid #1a3347", borderRadius: 8, fontSize: 12 }} />
+              <Bar dataKey="kwh" fill="#00d4ff" radius={[4, 4, 0, 0]} name="kWh" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      <div className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div className="card-title" style={{ margin: 0 }}>Recent Activity</div>
+          <button className="export-btn" onClick={handleExport}>⬇ Export CSV</button>
+        </div>
+        <table className="history-table">
+          <thead><tr>{["Date", "Station", "Energy (kWh)", "Cost", "Status"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>{historyData.map((r, i) => (
+            <tr key={i}>
+              <td style={{ fontFamily: "Space Mono", fontSize: 12 }}>{r.date}</td>
+              <td>{r.station}</td>
+              <td style={{ color: "var(--accent)", fontFamily: "Space Mono" }}>{r.energy} kWh</td>
+              <td style={{ color: "var(--accent2)", fontFamily: "Space Mono" }}>${r.cost}</td>
+              <td><span className="badge badge-online">{r.status}</span></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+const AboutIoT = () => (
+  <div className="fade-in">
+    <div className="page-header">
+      <h1>About IoT Tech</h1>
+      <p>The technology powering the YUVI POWER HUB ecosystem.</p>
+    </div>
+    <div className="tech-grid">
+      {[
+        { icon: "⚡", title: "Real-Time Telemetry", desc: "YUVI POWER stations transmit live data every 2 seconds via MQTT protocol — port availability, power output, temperature, and safety metrics — directly to your dashboard." },
+        { icon: "🌐", title: "IoT Sensor Network", desc: "Each charging station is equipped with industrial-grade IoT sensors monitoring voltage, current, connector state, thermal readings, and grid frequency using IEC 61851 protocol." },
+        { icon: "🤖", title: "AI Optimization Engine", desc: "Machine learning models analyze grid pricing, driving patterns, battery health, and local demand to recommend the perfect charging window — saving up to 45% per session." },
+        { icon: "🔒", title: "Security & Auth", desc: "End-to-end encrypted communication using TLS 1.3. All vehicle and session data is processed under ISO 15118-2 V2G communication standards for maximum security." },
+        { icon: "🔋", title: "V2G Ready", desc: "YUVI POWER supports Vehicle-to-Grid (V2G) capability, enabling your EV to push energy back to the grid during peak demand — earning you credits while stabilizing the power network." },
+        { icon: "📡", title: "OCPP 2.0.1 Compliant", desc: "All stations are fully compliant with the Open Charge Point Protocol (OCPP) 2.0.1, ensuring interoperability with any EV, backend system, or smart grid platform globally." },
+      ].map((t, i) => (
+        <div className="tech-card" key={i}>
+          <div className="tech-icon">{t.icon}</div>
+          <div className="tech-title">{t.title}</div>
+          <div className="tech-desc">{t.desc}</div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+// ─── APP SHELL ────────────────────────────────────────────────────────────────
+const NAV = [
+  { id: "dashboard", label: "Dashboard", icon: "📊" },
+  { id: "stations", label: "Station Locator", icon: "📍" },
+  { id: "session", label: "Active Session", icon: "🔋" },
+  { id: "grid", label: "Grid Insights", icon: "📈" },
+  { id: "advisor", label: "Smart Advisor", icon: "🤖" },
+  { id: "history", label: "Charging History", icon: "🕒" },
+  { id: "info", label: "About IoT Tech", icon: "📡" },
+];
+
+const TITLES = { dashboard: "Dashboard", stations: "Station Locator", session: "Active Session", grid: "Grid Insights", advisor: "Smart Advisor", history: "Charging History", info: "About IoT Tech" };
+
+export default function App() {
+  const [page, setPage] = useState("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  const navigate = (p) => { setPage(p); if (window.innerWidth < 900) setSidebarOpen(false); };
+
+  const pageComponents = {
+    dashboard: <Dashboard setPage={navigate} />,
+    stations: <StationLocator />,
+    session: <ActiveSession />,
+    grid: <GridInsights />,
+    advisor: <SmartAdvisor />,
+    history: <ChargingHistory />,
+    info: <AboutIoT />,
+  };
+
+  return (
+    <>
+      <style>{styles}</style>
+      <div className="app">
+        <aside className={`sidebar ${sidebarOpen ? "open" : "hidden"}`}>
+          <div className="sidebar-logo">
+            <div className="logo-icon">YP</div>
+            <div><div className="logo-text">YUVI<br />POWER HUB</div></div>
+          </div>
+          <div className="sidebar-user">
+            <div className="user-avatar">YP</div>
+            <div style={{ flex: 1 }}>
+              <div className="user-name">YUVI POWERhub</div>
+              <div className="user-sub">hub@yuvi.io</div>
+            </div>
+            <div className="status-dot" />
+          </div>
+          <div className="vehicle-badge">
+            <div className="vehicle-badge-label">My Vehicle · Linked</div>
+            <div className="vehicle-badge-name">XUV 300 EV M3</div>
+            <div className="vehicle-badge-id">ID: #EV-7729-YUVI</div>
+          </div>
+          <nav className="sidebar-nav">
+            {NAV.map(n => (
+              <div key={n.id} className={`nav-item ${page === n.id ? "active" : ""}`} onClick={() => navigate(n.id)}>
+                <span style={{ fontSize: 16 }}>{n.icon}</span>
+                {n.label}
+              </div>
+            ))}
+          </nav>
+          <div className="sidebar-footer">
+            <div className="sys-status"><div className="status-dot" /> Systems Nominal</div>
+          </div>
+        </aside>
+
+        <main className={`main ${!sidebarOpen ? "full" : ""}`}>
+          <header className="topbar">
+            <div className="topbar-left">
+              <button className="menu-btn" onClick={() => setSidebarOpen(s => !s)}>{sidebarOpen ? "✕" : "☰"}</button>
+              <span className="page-title">{TITLES[page]}</span>
+            </div>
+            <div className="topbar-right">
+              <span className="load-badge">74.2 MW</span>
+              <div className="live-badge"><div className="live-dot" /> SYSTEM LIVE</div>
+            </div>
+          </header>
+          <div className="content">{pageComponents[page]}</div>
+        </main>
+      </div>
+    </>
+  );
+}
